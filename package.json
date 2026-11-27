@@ -1,0 +1,26 @@
+{
+  "name": "dsh-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DIVA 个人助手宿主半身：可替换调度门面 AssistantScheduler（安排/暂停/恢复/取消/到期去重），目标、悄悄话与追溯随后按同一服务面扩展。",
+  "license": "MIT",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./scheduler": "./scheduler/scheduler.js",
+    "./scheduler/domain": "./scheduler/domain.js",
+    "./scheduler/store": "./scheduler/store.js",
+    "./scheduler/adapters/dsh": "./scheduler/adapters/dsh.js",
+    "./scheduler/adapters/memory": "./scheduler/adapters/memory.js"
+  },
+  "files": [
+    "index.js",
+    "scheduler/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" }
+  }
+}
