@@ -278,6 +278,9 @@ export function registerAssistantWhisper(ctx, options) {
         root,
         log,
         readDecisions,
+        // 宿主注入的时钟必须透传：装配时丢掉它，服务只能退回真实 Date.now，
+        // 同一毫秒内建的几条悄悄话 createdAt 就全相同，倒序退化成按随机 id 排。
+        now: options.now,
         // 主路径：本机受信输入；没有客户端时才退回旧 receive。
     ...(dispatch === undefined ? {} : { dispatch }),
     receive,
