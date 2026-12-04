@@ -394,7 +394,7 @@ export class AssistantWhisper {
     return { triggerId }
   }
 
-  /** 能力提案：走既有 Evolution Dream refine，不碰 evolution 源码。 */
+  /** 能力提案：Dream 链路已退役，明确拒绝而不是留一个永远等不到候选的请求。 */
   async submitCapability(record) {
     if (typeof this.evolution?.refine !== 'function') {
       throw Object.assign(new Error('Evolution 接口不可用'), { code: 'evolution_unavailable' })
@@ -414,6 +414,8 @@ export class AssistantWhisper {
         evidence: record.evidence,
       })
     } catch (error) {
+      // A retired producer is a product state, not a transient outage: keep its code and message.
+      if (error?.code === 'evolution_retired') throw error
       throw Object.assign(new Error(`Evolution refine 失败：${error?.message ?? String(error)}`), { code: 'evolution_unavailable' })
     }
     const evolutionRequestId = text(response?.requestId ?? response?.id)

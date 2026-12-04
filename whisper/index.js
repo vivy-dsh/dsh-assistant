@@ -222,30 +222,21 @@ export function registerAssistantWhisper(ctx, options) {
   }
 
   const evolution = {
-    refine: async ({ instructions, sessionId, whisperId, evidence }) => {
-      const port = webPort()
-      if (port === undefined) throw Object.assign(new Error('宿主 webServer 还没有端口'), { code: 'evolution_unavailable' })
-      const body = {
-        instructions,
-        ...(sessionId === undefined ? { crossSession: true } : { sessionId }),
-        metadata: { whisperId, evidence },
-      }
-      const response = await fetch(`http://127.0.0.1:${port}/dsh-evolution/api/dream/refine`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const payload = await response.json().catch(() => ({}))
-      if (!response.ok || payload?.ok === false) {
-        throw Object.assign(new Error(`POST /dsh-evolution/api/dream/refine → ${response.status}`), { code: 'evolution_unavailable' })
-      }
-      return { requestId: payload?.id ?? payload?.requestId, candidateId: payload?.candidateId }
+    refine: async () => {
+      // The Dream refinement engine was retired on 2026-12-03: capability proposals now go through
+      // the in-session refinement (`harness_refine` / `/refine`), which plans from the live session
+      // instead of accepting a queued instruction. Refuse explicitly instead of probing a dead route.
+      throw Object.assign(
+        new Error('能力提案链路已退役：Dream 精炼引擎于 2026-12-03 移除，请改用会话内的 harness_refine 或 /refine'),
+        { code: 'evolution_retired' },
+      )
     },
     status: async () => {
       const port = webPort()
       if (port === undefined) throw Object.assign(new Error('宿主 webServer 还没有端口'), { code: 'evolution_unavailable' })
-      const response = await fetch(`http://127.0.0.1:${port}/dsh-evolution/api/dream`)
-      if (!response.ok) throw Object.assign(new Error(`GET /dsh-evolution/api/dream → HTTP ${response.status}`), { code: 'evolution_unavailable' })
+      // The only live evolution view is the read-only daydream page (gate verdicts, refinements, live skills).
+      const response = await fetch(`http://127.0.0.1:${port}/dsh-evolution/api/daydream`)
+      if (!response.ok) throw Object.assign(new Error(`GET /dsh-evolution/api/daydream → HTTP ${response.status}`), { code: 'evolution_unavailable' })
       return response.json()
     },
   }
