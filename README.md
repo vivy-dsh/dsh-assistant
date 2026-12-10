@@ -3,6 +3,9 @@
 个人助手的宿主半身。E1 只交付**调度门面** `assistantScheduler`；目标（`assistantWork`）、
 悄悄话（`assistantWhisper`）、追溯（`assistantTrace`）按同一服务面在 E4/E5/E6 加进本插件。
 
+页面在哪：工作 / 任务在「日常」右栏，**悄悄话与它的追溯在 `VIVY工具 › 个人助手` 面板**
+（2026-12-10 从「日常 › 悄悄话」整页搬过去；日常那一页只剩一句指路，服务与路由没动）。
+
 冻结接口见 [`docs/personal-assistant-contract.md`](../../docs/personal-assistant-contract.md)
 （服务名、记录字段、槽位键、路由前缀、状态词表都是冻结项）。设计背景见
 [`docs/personal-assistant-design.md`](../../docs/personal-assistant-design.md)。
@@ -52,6 +55,7 @@ $DSH_HOME/assistant/
 | `resume({id, expectedVersion?, at?})` | 恢复。 |
 | `cancel({id, expectedVersion?})` | 取消，记录保留供追溯。 |
 | `remove({id, expectedVersion?})` | 删除：先卸底层任务，再把记录从库里摘掉（**不留档**）。已经不在是幂等成功 `{ok:true, deleted:false}`；底层卸不掉就不删记录，报错让用户重试。 |
+| `runNow({id, expectedVersion?})` | 手动运行：把**当前** `nextRunAt` 那一个槽位立刻派工一次。只校验并拼出事件、**不写盘**；结算仍由派工器调 `resolveDue`（所以「手动跑」与「到点跑」证据口径一致）。`reminder` 不给跑（原生投递单路径）。 |
 | `subscribeDue(handler)` | 订阅到期事件，返回 `unsubscribe`。 |
 | `resolveDue(slot)` | 消费槽位：记 `consumedSlots`、推进 `nextRunAt`、写 `lastRun`。 |
 | `start()` / `stop()` / `tick()` | 轮询投影的起停与单轮执行（测试与诊断用）。 |
@@ -74,6 +78,21 @@ DSH 的 schedule 没有「到期」事件，只有 `schedule/changed`。要拿�
    **旧版本唤醒不生效**（不是补偿）。
 
 定时器 `unref()`、`stop()` 清 timer：插件卸载或热重载不会留一个永远跑着的 interval。
+
+### 手动运行（`runNow`）
+
+「立即运行」= 把当前 `nextRunAt` 这个槽位立刻派工一次，**不是另一条投递通道**：
+
+1. `runNow` 只做校验（`active`、非 `reminder`、有 `nextRunAt`、版本对得上）并返回
+   `event = {id, version, slot: id@version#nextRunAt, at: nextRunAt}`，**不写盘**；
+2. 路由把事件交给同一个派工器 → `/orchestrator/api/inputs` → 结算走 `resolveDue`；
+3. 一次性安排结算为 `completed`；周期安排按规则从此刻重算下一次（原本未到的那次仍在原地，
+   所以会照常再跑，页面上的「下次执行」照实显示）；派工失败就记 `blocked` 证据，不假装成功；
+4. 路由等派工队列排空后重读记录再回包，页面拿到的是**结算之后**的投影；版本没变说明这次没跑成，
+   回 `409 version_conflict`。
+
+`reminder` 没有手动运行：它只由 DSH 原生 schedule 投递（投递单路径），面板不摆这个键，
+详情里说明原因。
 
 ## 与契约的偏差（deviation）
 
@@ -103,7 +122,7 @@ DSH 的 schedule 没有「到期」事件，只有 `schedule/changed`。要拿�
 ```
 GET  /dsh-assistant/api/state        一次读全量投影（E1：adapter + schedules）
 GET  /dsh-assistant/api/schedules    列表（status/kind/goalId 过滤）
-POST /dsh-assistant/api/schedules    {action: upsert|pause|resume|cancel|resolveDue, ...}
+POST /dsh-assistant/api/schedules    {action: upsert|pause|resume|cancel|remove|runNow|resolveDue, ...}
 ```
 
 与 `dsh-daily` 同款护栏：只认本机 host、非 GET 要求同源、过 `connection.requestRejection`、

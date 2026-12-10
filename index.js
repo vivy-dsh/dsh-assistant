@@ -125,6 +125,7 @@ export function unavailableScheduler(message) {
     resume: denied,
     cancel: denied,
     remove: denied,
+    runNow: denied,
     resolveDue: denied,
     subscribeDue: () => () => {},
     start: () => {},
@@ -332,6 +333,24 @@ export function apply(ctx) {
               body.input = { ...(body.input ?? {}), adapter: { ...(body?.input?.adapter ?? {}), sessionId: resolved.id } }
             }
             const result = await dispatchCommand(scheduler, body)
+            /* 手动运行：命令本身只校验并拼出事件（不写盘），真正的派工与结算走
+               同一条到期链路。所以这里替调度器把事件交给派工器，等队列排空后再
+               读一次——回给页面的是「投递之后」的投影，不是「已提交」的猜测。
+               版本没变说明结算没发生（被别的改动抢先），回 409 而不是假成功。 */
+            if (body?.action === 'runNow' && result.ok === true) {
+              dispatcher.handle(result.event)
+              await dispatcher.drain()
+              const after = await scheduler.get(result.event.id)
+              if (after.ok !== true) return send(res, STATUS_OF_CODE[after.code] ?? 404, after)
+              if (after.item.version === result.event.version) {
+                return send(res, STATUS_OF_CODE.version_conflict, {
+                  ok: false,
+                  code: 'version_conflict',
+                  message: `这条安排在你点之前被改过（版本仍是 ${after.item.version}），这次没跑；刷新后再试`,
+                })
+              }
+              return send(res, 200, { ok: true, item: after.item })
+            }
             return send(res, result.ok === true ? 200 : STATUS_OF_CODE[result.code] ?? 400, result)
           }
           // 追溯只读：只开 GET，动作一律拒（恢复操作走既有入口，不在追溯里造）。
@@ -393,8 +412,9 @@ export async function dispatchCommand(scheduler, body) {
     case 'resume': return scheduler.resume({ id: body.id, expectedVersion: body.expectedVersion, ...(body.at === undefined ? {} : { at: body.at }) })
     case 'cancel': return scheduler.cancel({ id: body.id, expectedVersion: body.expectedVersion })
     case 'remove': return scheduler.remove({ id: body.id, expectedVersion: body.expectedVersion })
+    case 'runNow': return scheduler.runNow({ id: body.id, expectedVersion: body.expectedVersion })
     case 'resolveDue': return scheduler.resolveDue(body.slot)
-    default: return failure('invalid_input', 'action 必须是 upsert / pause / resume / cancel / remove / resolveDue')
+    default: return failure('invalid_input', 'action 必须是 upsert / pause / resume / cancel / remove / runNow / resolveDue')
   }
 }
 

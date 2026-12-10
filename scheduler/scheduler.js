@@ -273,6 +273,48 @@ export class AssistantScheduler {
   }
 
   /**
+   * 手动运行：把**当前** `nextRunAt` 那一个槽位立刻派工一次。
+   *
+   * 这一步只做校验与拼事件，**不写盘**：真正的结算仍由派工器在投递完成后调用
+   * `resolveDue`——所以「手动跑了一次」与「到点跑了一次」的证据口径完全一致
+   * （`lastRun` / `delivery` / `version` 都由同一条路写），页面不用另学一套。
+   *
+   * 三条刻意的边界：
+   * 1. **提醒不在这里跑**：`reminder` 只由 DSH 原生 schedule 投递（契约 §4 单路径），
+   *    手动再发一次就是第二条投递通道。
+   * 2. **不预写状态**：事件没被派出去（通道断了、进程退出）时记录保持原样，
+   *    不做「先记跑过」的假成功。
+   * 3. **版本对不上就拒绝**：页面拿着旧版本号点，回 `version_conflict`，旧事件到不了派工器。
+   * @param {{id: string, expectedVersion?: number}} command 命令。
+   * @returns {Promise<object>} `{ok:true, item, event}` 或冻结错误。
+   */
+  async runNow(command) {
+    const id = text(command?.id)
+    if (id === undefined) return failure('invalid_input', '命令需要 id')
+    let records
+    try {
+      records = this.store.snapshot()
+    } catch (error) {
+      return storeFailure(error) ?? { ok: false, code: 'dependency_missing', message: String(error) }
+    }
+    const record = records.find(item => item.id === id)
+    if (record === undefined) return failure('not_found', `没有安排 ${id}`)
+    if (command?.expectedVersion !== undefined && command.expectedVersion !== record.version) {
+      return failure('version_conflict', `记录版本是 ${record.version}，命令期望 ${command.expectedVersion}`)
+    }
+    if (record.status !== 'active') return failure('invalid_input', `状态 ${record.status} 的安排不能现在运行`)
+    if (record.kind === 'reminder') {
+      return failure('invalid_input', '提醒由 DSH 原生投递，不能手动运行；要提前说一次请改期')
+    }
+    if (record.nextRunAt === undefined) return failure('invalid_input', '这条安排没有下次时间，先恢复或改期')
+    const now = this.now()
+    return success({
+      item: projectRecord(record, now),
+      event: { id: record.id, version: record.version, slot: slotOf(record, record.nextRunAt), at: record.nextRunAt },
+    })
+  }
+
+  /**
    * 订阅到期事件。
    * @param {(event: {id: string, version: number, slot: string, at: string, scheduleId?: string}) => void} handler 消费方。
    * @returns {() => void} 取消订阅。
