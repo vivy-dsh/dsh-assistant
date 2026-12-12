@@ -33,6 +33,10 @@ import { createUpstream } from './trace/upstream.js'
 import { registerAssistantWork } from './work/index.js'
 // E5 whispers：悄悄话宿主半身（propose/accept/ignore + 幂等派工 + blocked）。
 import { registerAssistantWhisper } from './whisper/index.js'
+// DV-LIFE-001 待办：总体待办库（工作/生活共用一份，domain 打标）。
+import { registerAssistantTodo } from './todo/index.js'
+// DV-LIFE-002 持久化：长期反复看的事（本阶段只存记录，唤醒器在阶段四接）。
+import { registerAssistantPersist } from './persist/index.js'
 
 /** Cordis 插件名。 */
 export const name = 'dsh-assistant'
@@ -294,15 +298,23 @@ export function apply(ctx) {
             // E5：同一响应还要带 whispers；四页共用一次读全量。
             const whisperService = ctx.get?.('assistantWhisper')
             const whispers = whisperService === undefined ? { ok: true, items: [] } : await whisperService.list({})
+            // DV-LIFE-001：总体待办（工作 + 生活共用一份库）。服务没提供时按空数组，不伪造。
+            const todoService = ctx.get?.('assistantTodo')
+            const todos = todoService === undefined ? { ok: true, items: [] } : await todoService.list({})
+            // DV-LIFE-002：持久化（本阶段只读记录，唤醒器未接）。
+            const persistService = ctx.get?.('assistantPersist')
+            const persists = persistService === undefined ? { ok: true, items: [] } : await persistService.list({})
             return send(res, 200, {
               ok: true,
               adapter: scheduler.adapterKind,
               schedules: listed.ok === true ? listed.items : [],
               goals: goals.ok === true ? goals.items : [],
               whispers: whispers.ok === true ? whispers.items : [],
-              ...(listed.ok === true && goals.ok === true && whispers.ok === true
+              todos: todos.ok === true ? todos.items : [],
+              persists: persists.ok === true ? persists.items : [],
+              ...(listed.ok === true && goals.ok === true && whispers.ok === true && todos.ok === true && persists.ok === true
                 ? {}
-                : { problems: [listed, goals, whispers].filter(result => result.ok !== true) }),
+                : { problems: [listed, goals, whispers, todos, persists].filter(result => result.ok !== true) }),
             })
           }
           if (route === '/schedules' && req.method === 'GET') {
@@ -399,6 +411,14 @@ export function apply(ctx) {
     config: root === null ? undefined : readConfig(root),
   })
   // === E5 whispers end ===
+
+  // === DV-LIFE-001 todo begin（assistantTodo 服务 + /api/todos + assistant_todo 工具）===
+  registerAssistantTodo(ctx, { root, log })
+  // === DV-LIFE-001 todo end ===
+
+  // === DV-LIFE-002 persist begin（assistantPersist 服务 + /api/persists + assistant_persist 工具）===
+  registerAssistantPersist(ctx, { root, log })
+  // === DV-LIFE-002 persist end ===
 }
 
 
