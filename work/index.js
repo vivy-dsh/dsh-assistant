@@ -8,7 +8,7 @@
  *
  * 工单状态从 Superagent 声明的 scoped 面读：
  * `ctx.get('orchestrator').context({kind:'assistant', health:['assistant-report']}).tickets.get(id)`
- * （与 `plugins/dsh-surfcore-adapter` / `gmail-source` 同一层），不越过接口去摸 `store`。
+ * （从 scoped 面读），不越过接口去摸 `store`。
  * @module dsh-assistant/work
  */
 
@@ -157,7 +157,8 @@ export async function dispatchGoalCommand(work, body) {
     case 'resume': return work.resume(base)
     case 'advance': return work.advance({ ...base, ...picked(['note', 'ticketId', 'artifactRef']) })
     case 'complete': return work.complete({ ...base, ...picked(['satisfied']) })
-    default: return failure('invalid_input', 'action 必须是 upsert / pause / resume / advance / complete')
+    case 'delete': return work.delete({ ...base, confirm: body?.confirm ?? input?.confirm })
+    default: return failure('invalid_input', 'action 必须是 upsert / pause / resume / advance / complete / delete')
   }
 }
 
@@ -288,6 +289,41 @@ export function registerAssistantWork(ctx, options) {
               body = raw === '' ? {} : JSON.parse(raw)
             } catch (error) {
               return send(res, 400, { ok: false, code: 'invalid_input', message: `请求体不是 JSON：${error?.message ?? String(error)}` })
+            }
+            if (body?.action === 'delete') {
+              const id = typeof body?.id === 'string' ? body.id.trim() : ''
+              if (id === '' || body?.confirm !== id) {
+                return send(res, 400, { ok: false, code: 'invalid_input', message: '删除目标需要 id，且 confirm 必须等于 id' })
+              }
+              const { mkdir, cp, rm } = await import('node:fs/promises')
+              const { existsSync } = await import('node:fs')
+              const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/.\d+Z$/, 'Z')
+              const backup = join(root, 'backups', `goal-delete-${id}-${stamp}`)
+              await mkdir(backup, { recursive: true })
+              for (const name of ['goals.json', 'todos.json', 'persists.json']) {
+                const file = join(root, 'assistant', name)
+                if (existsSync(file)) await cp(file, join(backup, name))
+              }
+              const boardFile = join(root, 'daily', 'boards', id + '.json')
+              if (existsSync(boardFile)) await cp(boardFile, join(backup, 'board.json'))
+              /* 先删卡片，再删目标；卡片删不掉就不动目标，保证可重试。 */
+              const todo = ctx.get?.('assistantTodo')
+              let removedTodos = 0
+              if (todo && typeof todo.list === 'function' && typeof todo.remove === 'function') {
+                const listed = await todo.list({ goalId: id, limit: 500 })
+                if (listed?.ok !== true) return send(res, 500, { ok: false, code: 'dependency_missing', message: '读目标卡片失败，目标未删除：' + (listed?.message ?? '未知原因') })
+                for (const item of listed.items ?? []) {
+                  const reply = await todo.remove({ id: item.id, expectedVersion: item.version })
+                  if (reply?.ok !== true) return send(res, 500, { ok: false, code: 'dependency_missing', message: '删卡片失败，目标未删除：' + (reply?.message ?? '未知原因') })
+                  removedTodos += 1
+                }
+              }
+              const result = await dispatchGoalCommand(work, body)
+              if (result.ok === true) {
+                if (existsSync(boardFile)) await rm(boardFile, { force: true })
+                return send(res, 200, { ...result, backup, removedTodos, boardRemoved: existsSync(boardFile) === false })
+              }
+              return send(res, STATUS_OF_CODE[result.code] ?? 400, result)
             }
             const result = await dispatchGoalCommand(work, body)
             return send(res, result.ok === true ? 200 : STATUS_OF_CODE[result.code] ?? 400, result)

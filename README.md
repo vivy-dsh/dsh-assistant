@@ -65,6 +65,12 @@ $DSH_HOME/assistant/
 `code ∈ {invalid_input, not_found, version_conflict, adapter_refused, dependency_missing}`。
 **不抛异常当控制流**。
 
+## 开发者模式
+
+`$DSH_HOME/developer-mode.json` 关闭时，`scheduler.tick()` 对非 `reminder` 的到期记录直接跳过：
+不消费槽位、不写 `lastRun`、不标 `missed`。`reminder` 仍走原路径；打开开关后按现有
+missed-window 语义恢复。见 [`docs/companion-developer-mode.md`](../../docs/companion-developer-mode.md)。
+
 ## 到期语义（E1 的关键取舍）
 
 DSH 的 schedule 没有「到期」事件，只有 `schedule/changed`。要拿到到期回调就得改上游
@@ -190,8 +196,8 @@ POST 体上限 64 KB。页面不缓存结果当真相，每次打开重读。
 
 ## 自主排期选窗
 
-`dispatch/window.js` 是纯函数（`earliestFreeSlot` 语义照 `google-assistant.js:165` 复制，
-不 import 别的插件）：允许时段按开始排序，逐段跳过忙碌块，第一段放得下 `durationMinutes`
+`dispatch/window.js` 是纯函数（`earliestFreeSlot` 语义独立保留；原参考的 Google 连接器选窗实现
+已随连接器退役；不 import 别的插件）：允许时段按开始排序，逐段跳过忙碌块，第一段放得下 `durationMinutes`
 就是它；放不下就 `adapter_refused` + `details.conflicts`（哪段被哪些块吃掉、剩几分钟）。
 消费完一个槽位后若记录带 `windows`，从当前时刻往后重选；重选失败记 `planBlocked`
 （code/message/conflicts/at）并结束本次安排，不静默顺延。

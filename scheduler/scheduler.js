@@ -45,7 +45,7 @@ const text = value => typeof value === 'string' && value.trim() !== '' && value.
 
 export class AssistantScheduler {
   /**
-   * @param {{store: object, adapter: object, now?: () => number, missedWindowHours?: number, pollMs?: number, log?: (level: string, message: string) => void}} options
+   * @param {{store: object, adapter: object, now?: () => number, missedWindowHours?: number, pollMs?: number, log?: (level: string, message: string) => void, canDispatch?: (record: object) => boolean}} options
    *   `store` 来自 `createStore`，`adapter` 需实现 `kind`、`arm`、`disarm`，可选 `next`。
    */
   constructor(options) {
@@ -56,6 +56,9 @@ export class AssistantScheduler {
     this.pollMs = options.pollMs ?? DEFAULT_POLL_MS
     this.graceMs = options.graceMs ?? DEFAULT_REMINDER_GRACE_MS
     this.log = options.log ?? (() => {})
+    /* Developer mode off keeps non-reminder schedules dormant: skip before the
+       missed-window bookkeeping so nothing is consumed or marked missed. */
+    this.canDispatch = options.canDispatch ?? (() => true)
     this.handlers = new Set()
     this.emitted = new Set()
     this.timer = undefined
@@ -419,6 +422,7 @@ export class AssistantScheduler {
       const at = Date.parse(record.nextRunAt)
       if (!Number.isFinite(at) || at > now) continue
       if (record.missedSlot === record.nextRunAt) continue
+      if (record.kind !== 'reminder' && !this.canDispatch(record)) continue
       const slot = slotOf(record, record.nextRunAt)
       if (now - at > windowMs) {
         this.remember(slot)

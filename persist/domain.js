@@ -233,6 +233,7 @@ export function projectPersist(record) {
     cadence: { ...record.cadence },
     ...(record.nextWakeAt === undefined ? {} : { nextWakeAt: record.nextWakeAt }),
     ...(record.scheduleId === undefined ? {} : { scheduleId: record.scheduleId }),
+    ...(record.scheduleError === undefined ? {} : { scheduleError: record.scheduleError }),
     ...(record.lastRun === undefined ? {} : { lastRun: { ...record.lastRun } }),
     history: Array.isArray(record.history) ? record.history.map(row => ({ ...row })) : [],
     status: record.status,

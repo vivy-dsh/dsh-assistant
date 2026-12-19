@@ -157,6 +157,7 @@ export function createAssistantScheduler({ root, ctx, logger }) {
     pollMs: config.pollMs,
     missedWindowHours: config.missedWindowHours,
     log,
+    canDispatch: () => true,
   })
 }
 

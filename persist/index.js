@@ -13,6 +13,7 @@
 import { join } from 'node:path'
 
 import { failure } from '../scheduler/domain.js'
+import { resolveSessionId as resolveMainSessionId } from '../dispatch/session.js'
 import { createStore, StoreError } from '../scheduler/store.js'
 import { AssistantPersist } from './items.js'
 import { bindAssistantPersistTool } from './tool.js'
@@ -89,7 +90,13 @@ function listOf(value) {
  */
 export function createAssistantPersist(options) {
   const store = createStore({ dir: join(options.root, 'assistant'), file: 'persists.json' })
-  return new AssistantPersist({ store, now: options.now, log: options.log ?? options.logger })
+  return new AssistantPersist({
+    store,
+    now: options.now,
+    log: options.log ?? options.logger,
+    getScheduler: options.getScheduler,
+    resolveSessionId: options.resolveSessionId,
+  })
 }
 
 /**
@@ -156,7 +163,15 @@ export function registerAssistantPersist(ctx, options) {
   const { root, log } = options
   const persist = root === null || root === undefined
     ? unavailablePersist('DSH_HOME 未设置，持久化没有落点')
-    : createAssistantPersist({ root, log, logger: options.logger, now: options.now })
+    : createAssistantPersist({
+      root, log, logger: options.logger, now: options.now,
+      /* 惰性取：装配顺序无关；测试可直接传替身。 */
+      getScheduler: options.getScheduler ?? (() => ctx.get?.('assistantScheduler')),
+      resolveSessionId: options.resolveSessionId ?? (() => {
+        const resolved = resolveMainSessionId({ agents: ctx.get?.('agents') })
+        return resolved.ok === true ? resolved.id : undefined
+      }),
+    })
 
   ctx.provide(SERVICE, persist)
 

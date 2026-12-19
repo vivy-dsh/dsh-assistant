@@ -134,8 +134,8 @@ export async function dispatchTodoCommand(todo, body) {
   }
   switch (action) {
     case 'add': return todo.upsert(input)
-    case 'update': return todo.upsert({ ...base, ...picked(['title', 'note', 'lane', 'priority', 'dueAt', 'column']) })
-    case 'move': return todo.move({ ...base, ...picked(['column', 'status']) })
+    case 'update': return todo.upsert({ ...base, ...picked(['title', 'note', 'lane', 'priority', 'dueAt', 'column', 'subtasks']) })
+    case 'move': return todo.move({ ...base, ...picked(['column', 'status', 'position']) })
     case 'complete': return todo.complete(base)
     case 'dismiss': return todo.dismiss(base)
     case 'remove': return todo.remove(base)

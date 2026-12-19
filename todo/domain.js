@@ -38,9 +38,15 @@ export const TODO_SOURCES = ['user', 'persist', 'agent']
 /** 标题与备注上限（与看板卡同档）。 */
 export const MAX_TITLE_LENGTH = 200
 export const MAX_NOTE_LENGTH = 1000
+export const MAX_SUBTASKS = 50
+export const MAX_SUBTASK_TITLE = 200
+export const MAX_SUBTASK_NOTE = 1000
+const SUBTASK_ID = /^sub_[A-Za-z0-9-]{1,40}$/
 
 /** 单次查询条数上限。 */
 export const MAX_LIMIT = 500
+/** 列内顺序（可选）的绝对值上限：只用来挡住坏数据，不是业务刻度。 */
+export const MAX_ORDER = 1e9
 
 /** 看板列 ID 形状（与 `dsh-daily/board.js` 的 `COLUMN_ID` 一致）。 */
 export const COLUMN_ID = /^col_[A-Za-z0-9-]{1,48}$/
@@ -58,6 +64,16 @@ export const isPlainObject = value => typeof value === 'object' && value !== nul
  */
 export function priorityRank(priority) {
   return priority === 'high' ? 0 : priority === 'low' ? 2 : 1
+}
+/**
+ * 规范化可选的列内顺序：有限数字才收（允许负数与小数，中点法会用）；
+ * `null` 由调用方按「清空」处理，这里只认数字。
+ * @param {unknown} value 候选值。
+ * @returns {number|undefined}
+ */
+export function orderOf(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return Math.abs(value) > MAX_ORDER ? undefined : value
 }
 
 /**
@@ -116,6 +132,52 @@ function sourceOf(value) {
 }
 
 /**
+ * 校验并规范化一组子待办（checklist）。
+ *
+ * - undefined = 调用方没提这个字段（更新时保持原样）
+ * - null = 清空
+ * - 数组 = 整组替换；带 id 的必须已存在（由 items 校验），没有 id 的是新增，由服务生成
+ * @param {unknown} value
+ * @returns {{ok:true, value:null|object[]}|{ok:false, code:string, message:string}}
+ */
+export function normalizeSubtasks(value) {
+  if (value === undefined) return success({ value: undefined })
+  if (value === null) return success({ value: null })
+  if (!Array.isArray(value)) return failure('invalid_input', 'subtasks 必须是数组或 null')
+  if (value.length > MAX_SUBTASKS) return failure('invalid_input', `subtasks 最多 ${MAX_SUBTASKS} 条`)
+  const ids = new Set()
+  const result = []
+  for (const [index, raw] of value.entries()) {
+    if (!isPlainObject(raw)) return failure('invalid_input', `第 ${index + 1} 条子待办必须是对象`)
+    const title = text(raw.title)
+    if (title === undefined) return failure('invalid_input', `第 ${index + 1} 条子待办 title 必填且非空`)
+    if (title.length > MAX_SUBTASK_TITLE) return failure('invalid_input', `子待办 title 最多 ${MAX_SUBTASK_TITLE} 字`)
+    let id
+    if (raw.id !== undefined) {
+      if (typeof raw.id !== 'string' || !SUBTASK_ID.test(raw.id)) {
+        return failure('invalid_input', `第 ${index + 1} 条子待办 id 要写成 sub_…`)
+      }
+      if (ids.has(raw.id)) return failure('invalid_input', `子待办 id 重复：${raw.id}`)
+      ids.add(raw.id)
+      id = raw.id
+    }
+    let note
+    if (raw.note !== undefined && raw.note !== null) {
+      if (typeof raw.note !== 'string' || raw.note.length > MAX_SUBTASK_NOTE) {
+        return failure('invalid_input', `子待办 note 最多 ${MAX_SUBTASK_NOTE} 字`)
+      }
+      const trimmed = raw.note.trim()
+      if (trimmed !== '') note = trimmed
+    }
+    if (raw.done !== undefined && typeof raw.done !== 'boolean') {
+      return failure('invalid_input', `第 ${index + 1} 条子待办 done 必须是布尔值`)
+    }
+    result.push({ ...(id === undefined ? {} : { id }), title, ...(note === undefined ? {} : { note }), done: raw.done === true })
+  }
+  return success({ value: result })
+}
+
+/**
  * 校验并规范化「新建一条待办」的输入。
  *
  * 新建不接受 `id`（由服务生成）、不接受 `status`（一律从 `open` 起）、不接受 `version`。
@@ -163,6 +225,9 @@ export function normalizeCreate(input) {
     dueAt = input.dueAt
   }
 
+  const subtasks = normalizeSubtasks(input.subtasks)
+  if (subtasks.ok !== true) return subtasks
+
   let column
   if (input.column !== undefined && input.column !== null) {
     if (typeof input.column !== 'string' || !COLUMN_ID.test(input.column)) {
@@ -182,6 +247,7 @@ export function normalizeCreate(input) {
       source,
       ...(dueAt === undefined ? {} : { dueAt }),
       ...(column === undefined ? {} : { column }),
+      ...(subtasks.value === undefined ? {} : { subtasks: subtasks.value }),
     },
   })
 }
@@ -189,7 +255,7 @@ export function normalizeCreate(input) {
 /**
  * 校验并规范化「更新一条待办」的补丁。
  *
- * 可改 `title / note / lane / priority / dueAt / column`；`domain` 与 `goalId` 是归属身份，
+ * 可改 `title / note / lane / priority / dueAt / column / order`；`domain` 与 `goalId` 是归属身份，
  * 改归属等于换一条待办，不在补丁里开放。`status` 只走动作（move / complete / dismiss），
  * 不开放在补丁里，否则完成守卫会被绕过。
  * @param {unknown} patch 候选补丁。
@@ -225,6 +291,17 @@ export function normalizePatch(patch) {
     if (priority === undefined) return failure('invalid_input', `priority 必须是 ${TODO_PRIORITIES.join(' / ')}`)
     value.priority = priority
   }
+  if (patch.order !== undefined) {
+    if (patch.order === null) value.order = null
+    else {
+      const order = orderOf(patch.order)
+      if (order === undefined) {
+        return failure('invalid_input', `order 必须是绝对值不超过 ${MAX_ORDER} 的有限数字，或 null 清空`)
+      }
+      value.order = order
+    }
+  }
+
   if (patch.dueAt !== undefined) {
     if (patch.dueAt === null) value.dueAt = null
     else {
@@ -233,6 +310,10 @@ export function normalizePatch(patch) {
       value.dueAt = patch.dueAt
     }
   }
+  const subtasks = normalizeSubtasks(patch.subtasks)
+  if (subtasks.ok !== true) return subtasks
+  if (subtasks.value !== undefined) value.subtasks = subtasks.value
+
   if (patch.column !== undefined) {
     if (patch.column === null) value.column = null
     else {
@@ -261,8 +342,17 @@ export function projectTodo(record) {
     lane: record.lane,
     priority: record.priority,
     status: record.status,
-    ...(record.column === undefined ? {} : { column: record.column }),
+    ...(record.column === undefined ? {} : { column: record.column }),    ...(Number.isFinite(record.order) ? { order: record.order } : {}),
     ...(record.dueAt === undefined ? {} : { dueAt: record.dueAt }),
+    ...(Array.isArray(record.subtasks) && record.subtasks.length > 0
+      ? {
+        subtasks: record.subtasks.map(item => ({
+          id: item.id, title: item.title, ...(item.note === undefined ? {} : { note: item.note }),
+          done: item.done === true, ...(item.doneAt === undefined ? {} : { doneAt: item.doneAt }),
+        })),
+        subtaskProgress: { done: record.subtasks.filter(item => item.done === true).length, total: record.subtasks.length },
+      }
+      : {}),
     ...(record.remindScheduleId === undefined ? {} : { remindScheduleId: record.remindScheduleId }),
     ...(record.reminderBlocked === undefined ? {} : { reminderBlocked: record.reminderBlocked }),
     source: { ...record.source },

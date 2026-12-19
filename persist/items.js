@@ -57,6 +57,107 @@ export class AssistantPersist {
     this.store = options.store
     this.now = options.now ?? Date.now
     this.log = normalizeLog(options.log)
+    /* 调度复用 assistantScheduler（同一套节拍、同一个 dsh 适配器），不另起定时器。 */
+    this.getScheduler = options.getScheduler
+    this.resolveSessionId = options.resolveSessionId
+  }
+
+  /** 当前可用的调度服务（惰性取：装配顺序无关）。 */
+  scheduler() {
+    return typeof this.getScheduler === 'function' ? this.getScheduler() : undefined
+  }
+
+  /**
+   * 把一条 active 持久化映射成 scheduler 里的 routine 安排。
+   *
+   * 规则 `every seconds = cadence.minHours × 3600`（min=max 即固定间隔）；会话由
+   * `resolveSessionId` 给（orchestrator-* 主会话）。底层由 scheduler 的 dsh 适配器在
+   * 到点把 instruction 投进会话——复用现有派发通路，持久化不再拥有自己的定时器。
+   * 排不上时写 `scheduleError`，页面照实显示未排期。
+   * @param {object} record 存储记录（就地写 scheduleId / nextWakeAt / scheduleError）。
+   * @returns {Promise<void>}
+   */
+  async armSchedule(record) {
+    const scheduler = this.scheduler()
+    if (scheduler === undefined || scheduler === null || typeof scheduler.upsert !== 'function') {
+      record.scheduleError = '调度服务不可用（assistantScheduler 未装配），这条不会被自动唤起'
+      return
+    }
+    if (record.status !== 'active') return
+    const sessionId = typeof this.resolveSessionId === 'function' ? this.resolveSessionId() : undefined
+    if (typeof sessionId !== 'string' || sessionId === '') {
+      record.scheduleError = '找不到可绑定的主会话（orchestrator-*），这条不会被自动唤起'
+      return
+    }
+    const cadence = record.cadence ?? {}
+    const hours = Number.isInteger(cadence.minHours) && cadence.minHours > 0 ? cadence.minHours : 3
+    const existingId = typeof record.scheduleId === 'string' ? record.scheduleId : undefined
+    let expectedVersion
+    if (existingId !== undefined) {
+      const existing = await scheduler.get(existingId)
+      if (existing?.ok === true) expectedVersion = existing.item.version
+    }
+    const reply = await scheduler.upsert({
+      kind: 'routine',
+      title: record.title,
+      instruction: record.instruction,
+      timeZone: 'Asia/Shanghai',
+      rule: { type: 'every', seconds: hours * 3600 },
+      adapter: { sessionId },
+      ...(existingId === undefined || expectedVersion === undefined ? {} : { id: existingId, expectedVersion }),
+    })
+    if (reply?.ok !== true) {
+      record.scheduleError = '排期没建成：' + String(reply?.message ?? reply?.code ?? '未知原因')
+      return
+    }
+    record.scheduleId = reply.item.id
+    if (typeof reply.item.nextRunAt === 'string') record.nextWakeAt = reply.item.nextRunAt
+    delete record.scheduleError
+  }
+
+  /** 排期字段回写存储（不 bump version：不是用户编辑）。 */
+  async persistScheduleFields(id, record) {
+    try {
+      await this.store.mutate(items => {
+        const target = items.find(item => item.id === id)
+        if (target === undefined) return
+        if (record.scheduleId === undefined) delete target.scheduleId
+        else target.scheduleId = record.scheduleId
+        if (record.nextWakeAt === undefined) delete target.nextWakeAt
+        else target.nextWakeAt = record.nextWakeAt
+        if (record.scheduleError === undefined) delete target.scheduleError
+        else target.scheduleError = record.scheduleError
+      })
+    } catch (error) {
+      this.log('warn', 'assistant: 持久化排期字段回写失败：' + String(error?.message ?? error))
+    }
+  }
+
+  recordOf(id) {
+    try {
+      return this.store.snapshot().find(item => item.id === id)
+    } catch {
+      return undefined
+    }
+  }
+
+  /** 建立 / 更新排期；paused / closed 时把底层安排停掉或撤掉。 */
+  async reconcileSchedule(id) {
+    const scheduler = this.scheduler()
+    if (scheduler === undefined || scheduler === null) return
+    const record = this.recordOf(id)
+    if (record === undefined) return
+    if (record.status === 'active') {
+      await this.armSchedule(record)
+    } else if (typeof record.scheduleId === 'string') {
+      const existing = await scheduler.get(record.scheduleId)
+      if (existing?.ok === true) {
+        const command = { id: record.scheduleId, expectedVersion: existing.item.version }
+        if (record.status === 'paused') await scheduler.pause(command)
+        else await scheduler.cancel(command)
+      }
+    }
+    await this.persistScheduleFields(id, record)
   }
 
   /**
@@ -86,6 +187,14 @@ export class AssistantPersist {
     let items
     try {
       items = this.store.snapshot()
+      /* 旧记录（本功能上线前建的）没有 scheduleId：读一次就补一次排期，不要求用户重存。 */
+      if (this.scheduler() !== undefined) {
+        const pending = items.filter(item => item.status === 'active' && item.scheduleId === undefined)
+        if (pending.length > 0) {
+          for (const item of pending) await this.reconcileSchedule(item.id)
+          items = this.store.snapshot()
+        }
+      }
     } catch (error) {
       return storeFailure(error) ?? { ok: false, code: 'dependency_missing', message: String(error) }
     }
@@ -135,7 +244,7 @@ export class AssistantPersist {
     delete patch.expectedVersion
     const checked = normalizePatch(patch)
     if (checked.ok !== true) return checked
-    return this.mutateOne(input.id, input.expectedVersion, record => {
+    const result = await this.mutateOne(input.id, input.expectedVersion, record => {
       for (const [key, value] of Object.entries(checked.value)) {
         if (value === null) delete record[key]
         else record[key] = value
@@ -144,6 +253,8 @@ export class AssistantPersist {
       record.updatedAt = isoTime(this.now())
       return success({ item: projectPersist(record), version: record.version })
     })
+    if (result?.ok === true) await this.reconcileSchedule(input.id)
+    return result
   }
 
   /** 暂停：`paused`；同态幂等。 */
@@ -156,7 +267,7 @@ export class AssistantPersist {
    */
   async resume(command) {
     if (!isPlainObject(command)) return failure('invalid_input', 'resume 需要对象')
-    return this.mutateOne(command.id, command.expectedVersion, record => {
+    const result = await this.mutateOne(command.id, command.expectedVersion, record => {
       if (record.status === 'closed') return failure('invalid_input', '已收起的持久化不能恢复；要重新开始请新建一条')
       if (record.status === 'active') return success({ item: projectPersist(record), version: record.version })
       record.status = 'active'
@@ -164,6 +275,8 @@ export class AssistantPersist {
       record.updatedAt = isoTime(this.now())
       return success({ item: projectPersist(record), version: record.version })
     })
+    if (result?.ok === true) await this.reconcileSchedule(command.id)
+    return result
   }
 
   /** 收起：`closed` 终态；同态幂等。 */
@@ -189,6 +302,7 @@ export class AssistantPersist {
       createdAt: stamp,
       updatedAt: stamp,
     }
+    await this.armSchedule(record)
     try {
       await this.store.mutate(items => {
         items.push(record)
@@ -207,7 +321,7 @@ export class AssistantPersist {
    */
   async settle(command, status) {
     if (!isPlainObject(command)) return failure('invalid_input', `${status} 需要对象`)
-    return this.mutateOne(command.id, command.expectedVersion, record => {
+    const result = await this.mutateOne(command.id, command.expectedVersion, record => {
       if (record.status === status) return success({ item: projectPersist(record), version: record.version })
       if (status === 'paused' && record.status === 'closed') {
         return failure('invalid_input', '已收起的持久化不能再暂停')
@@ -217,6 +331,8 @@ export class AssistantPersist {
       record.updatedAt = isoTime(this.now())
       return success({ item: projectPersist(record), version: record.version })
     })
+    if (result?.ok === true) await this.reconcileSchedule(command.id)
+    return result
   }
 
   /**

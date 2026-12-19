@@ -266,6 +266,27 @@ export class AssistantWork {
    *   ticketId?: string, artifactRef?: string}} command 命令。
    * @returns {Promise<object>} `{ok:true, item, version}` 或冻结错误。
    */
+  /**
+   * 彻底删除目标：confirm 必须等于 id；只删目标记录本身，看板/卡片由宿主路由在备份后清理。
+   * @param {{id:string, confirm:string, expectedVersion?:number}} command
+   * @returns {Promise<object>}
+   */
+  async delete(command) {
+    const id = typeof command?.id === 'string' ? command.id.trim() : ''
+    if (id === '') return failure('invalid_input', '删除目标需要 id')
+    if (command?.confirm !== id) return failure('invalid_input', '删除目标需要 confirm 等于目标 id')
+    try {
+      return await this.store.mutate(items => {
+        const index = items.findIndex(item => item.id === id)
+        if (index < 0) return failure('not_found', `没有目标 ${id}`)
+        const [record] = items.splice(index, 1)
+        return success({ item: record, deleted: true, id })
+      })
+    } catch (error) {
+      return storeFailure(error) ?? { ok: false, code: 'dependency_missing', message: String(error) }
+    }
+  }
+
   async advance(command) {
     const note = command?.note === undefined ? undefined : text(command.note)
     if (command?.note !== undefined && note === undefined) return failure('invalid_input', 'note 必须是非空字符串')

@@ -43,13 +43,13 @@ export function runTodoAction(todo, args = {}) {
   switch (action) {
     case 'add':
       if (id !== undefined) return failure('invalid_input', 'add 不接受 id；改已有待办用 update')
-      return todo.upsert(pick(args, ['domain', 'goalId', 'title', 'note', 'lane', 'priority', 'dueAt', 'column', 'source']))
+      return todo.upsert(pick(args, ['domain', 'goalId', 'title', 'note', 'lane', 'priority', 'dueAt', 'column', 'source', 'subtasks']))
     case 'update':
       if (id === undefined) return failure('invalid_input', 'update 需要 id')
-      return todo.upsert({ ...base, ...pick(args, ['title', 'note', 'lane', 'priority', 'dueAt', 'column']) })
+      return todo.upsert({ ...base, ...pick(args, ['title', 'note', 'lane', 'priority', 'dueAt', 'column', 'subtasks']) })
     case 'move':
       if (id === undefined) return failure('invalid_input', 'move 需要 id')
-      return todo.move({ ...base, ...pick(args, ['column', 'status']) })
+      return todo.move({ ...base, ...pick(args, ['column', 'status', 'position']) })
     case 'complete': return todo.complete(base)
     case 'dismiss': return todo.dismiss(base)
     case 'remove': return todo.remove(base)
@@ -68,7 +68,7 @@ export function runTodoAction(todo, args = {}) {
 function todoTool(todo, registrations) {
   return {
     name: 'assistant_todo',
-    description: '个人助手的总体待办（工作与生活共用一份库，用 domain 打标）。add 新建（必须给 goalId 与 title）、update 改标题/备注/档位/优先级/到期/看板列、move 挪列或改状态、complete 完成、dismiss 搁置（不做了）、remove 删除、list 查询。档位 lane：attention（要主人注意，会出现在日常「需要注意」）、approval（要主人批）、agent（agent 自己办，不进 Today）。完成与搁置都保留档案。',
+    description: '个人助手的总体待办（工作与生活共用一份库，用 domain 打标）。add 新建（必须给 goalId 与 title）、update 改标题/备注/档位/优先级/到期/看板列、move 挪列 / 改状态 / 挪列内位置、complete 完成、dismiss 搁置（不做了）、remove 删除、list 查询。档位 lane：attention（要主人注意，会出现在日常「需要注意」）、approval（要主人批）、agent（agent 自己办，不进 Today）。完成与搁置都保留档案。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -85,7 +85,21 @@ function todoTool(todo, registrations) {
         priority: { type: 'string', enum: TODO_PRIORITIES, description: 'add / update：优先级；默认 normal。' },
         status: { type: 'string', enum: ['open', 'doing', 'done'], description: 'move：只在这个动作里改状态。' },
         column: { type: 'string', maxLength: 64, description: '工作侧看板列 ID（col_…）；move 时可传 null 清空。' },
+        position: { type: 'integer', minimum: 0, maximum: 1000, description: 'move：目标列里的插槽序号（0 = 最前面）；给了它就按位置排，不给只换列。' },
         dueAt: { type: 'string', maxLength: 40, description: '到期时刻（带 Z 或 ±hh:mm 的 ISO）；null 清空。' },
+        subtasks: {
+          type: 'array', maxItems: 50,
+          description: '子待办（checklist）：add / update 可选；update 传整组替换，null 清空。每项 {id?,title,note?,done?}。',
+          items: {
+            type: 'object', additionalProperties: false, required: ['title'],
+            properties: {
+              id: { type: 'string', maxLength: 44, description: '已有子待办的 id（sub_…）；新增不填。' },
+              title: { type: 'string', maxLength: 200 },
+              note: { type: 'string', maxLength: 1000, description: '子待办说明。' },
+              done: { type: 'boolean' },
+            },
+          },
+        },
         source: {
           type: 'object',
           additionalProperties: false,

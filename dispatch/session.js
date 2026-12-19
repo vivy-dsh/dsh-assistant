@@ -12,7 +12,7 @@
 
 import { failure, success } from '../scheduler/domain.js'
 
-/** Superagent 主会话 id 前缀（同 `plugins/dsh-connectors/google-mail-tools.js:59` 的判断）。 */
+/** Superagent 主会话 id 前缀（主会话以 `orchestrator-` 开头）。 */
 export const MAIN_SESSION_PREFIX = 'orchestrator-'
 
 /**

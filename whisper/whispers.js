@@ -18,7 +18,7 @@ import {
   MAX_IDEMPOTENCY, MAX_IGNORED_KEYS, WHISPER_ID, WHISPER_KINDS, WHISPER_STATUSES,
   clip, failure, findingFromDecision, newWhisperId, normalizeAction,
   normalizeDedupeKey, normalizeEvidence, projectWhisper, success, text,
-  MAX_BODY_LENGTH, MAX_TITLE_LENGTH,
+  MAX_BODY_LENGTH, MAX_TITLE_LENGTH, MAX_EVIDENCE_REF, MAX_EVIDENCE_QUOTE,
 } from './domain.js'
 import { decisionIndex, decisionTicketId, mergeEvidence, whisperTriggerId } from '../shared/links.js'
 
@@ -213,6 +213,40 @@ export class AssistantWhisper {
       return storeFailure(error) ?? failure('dependency_missing', String(error))
     }
     return success(result)
+  }
+
+  /**
+   * 把一条「桌面发现」（旧观察）转成悄悄话。
+   *
+   * 这是给**同进程的其他插件**用的内部入口：dsh-daily 的早间 digest 直接调它，
+   * 不走 `/dsh-assistant/api/whispers`（那条路只认已登录面板的同源 cookie）。
+   *
+   * 映射是确定性的，所以同一条发现反复转只会命中已有记录：
+   * 来源类型用 `user`（桌面上的东西是主人自己的），`ref` 写观察位置，
+   * `dedupeKey` 用观察 id。
+   * @param {{id: string, label: string, location?: string, text?: string, firstSeen?: string}} finding 一条桌面观察。
+   * @returns {Promise<object>} 与 `propose` 相同的结果形状。
+   */
+  async proposeDiscovery(finding) {
+    const id = text(String(finding?.id ?? '').trim())
+    if (id === undefined) return failure('invalid_input', '发现缺少 id')
+    const label = text(String(finding?.label ?? '').trim())
+    if (label === undefined) return failure('invalid_input', '发现缺少 label')
+    const location = text(String(finding?.location ?? '').trim())
+    const explanation = text(String(finding?.text ?? '').trim())
+    const firstSeen = text(String(finding?.firstSeen ?? '').trim())
+    return this.propose({
+      kind: 'finding',
+      title: clip(label, MAX_TITLE_LENGTH),
+      ...(explanation === undefined ? {} : { body: clip('推断：' + explanation, MAX_BODY_LENGTH) }),
+      evidence: [{
+        sourceType: 'user',
+        ref: clip('桌面：' + (location ?? '未知位置'), MAX_EVIDENCE_REF),
+        ...(explanation === undefined ? {} : { quote: clip(explanation, MAX_EVIDENCE_QUOTE) }),
+        ...(firstSeen === undefined ? {} : { at: firstSeen }),
+      }],
+      dedupeKey: 'desktop:' + id,
+    })
   }
 
   /**
