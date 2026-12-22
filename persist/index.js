@@ -3,7 +3,7 @@
  * 路由与主会话工具 `assistant_persist`。
  *
  * 落点 `$DSH_HOME/assistant/persists.json`，存储复用 `scheduler/store.js`。
- * 本阶段只做记录，不建任何定时；唤醒器在阶段四接上（届时 `scheduleId` 才会有值）。
+ * active 的记录会经 `armSchedule` 排 routine（`scheduleId` / `nextWakeAt` 有值）；暂停或收起时停掉 / 撤掉底层安排。
  *
  * GET 查询参数：`domain`、`goalId`、`status`（逗号分隔）、`limit`。
  * POST 信封与契约 §8 同款：`{action, id?, expectedVersion?, input?}`。

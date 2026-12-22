@@ -1,5 +1,5 @@
 /**
- * AssistantWork：个人助手的持久目标门面（工作）。
+ * AssistantWork：个人助手的持久目标门面（工作 / 生活共用，domain 区分）。
  *
  * 契约见 `docs/personal-assistant-contract.md` §5 与 §3。这个类不碰 DSH、不碰 HTTP，
  * 只依赖三样可替换的东西：存储（复用 `scheduler/store.js`）、调度门面
@@ -46,7 +46,7 @@ import {
   decisionIndex, decisionSkipReason, decisionTicketId, triggerIdOfSlot,
 } from '../shared/links.js'
 import {
-  DEFAULT_CONTINUATION_MS, GOAL_ID, GOAL_ID_PREFIX, GOAL_STATUSES, MAX_ARTIFACT_REF, MAX_IDEMPOTENCY_KEYS,
+  DEFAULT_CONTINUATION_MS, GOAL_DOMAINS, GOAL_ID, GOAL_ID_PREFIX, GOAL_STATUSES, MAX_ARTIFACT_REF, MAX_IDEMPOTENCY_KEYS,
   MAX_PROGRESS_NOTE, MAX_STATEMENT_LENGTH, continuationInput, isPlainObject, isTerminalState,
   materializeWindows, normalizeAllowedWindows, normalizeCriteria, normalizeEstimate, normalizeInstant,
   normalizeSatisfied, progressNote, projectGoal, text, ticketExecutionState,
@@ -676,6 +676,7 @@ export class AssistantWork {
     const record = {
       id: businessId(GOAL_ID_PREFIX),
       version: 1,
+      domain: value.domain,
       statement: value.statement,
       successCriteria: value.successCriteria,
       ...(value.dueAt === undefined ? {} : { dueAt: value.dueAt }),
@@ -877,6 +878,10 @@ function checkedCreate(input) {
   if ('status' in input && input.status !== 'active') {
     return failure('invalid_input', '状态只能通过 pause / resume / complete 变更')
   }
+  const domain = input.domain === undefined ? 'work' : input.domain
+  if (!GOAL_DOMAINS.includes(domain)) {
+    return failure('invalid_input', `domain 必须是 ${GOAL_DOMAINS.join(' / ')}`)
+  }
   const statement = text(input.statement)
   if (statement === undefined || statement.length > MAX_STATEMENT_LENGTH) {
     return failure('invalid_input', `statement 必填、已 trim、最多 ${MAX_STATEMENT_LENGTH} 字（用户原话不改写）`)
@@ -893,6 +898,7 @@ function checkedCreate(input) {
   if (nextCheckAt.ok !== true) return nextCheckAt
   return success({
     value: {
+      domain,
       statement,
       successCriteria: criteria.value,
       dueAt: dueAt.value,
@@ -907,6 +913,9 @@ function checkedCreate(input) {
 function checkedUpdate(record, input) {
   if ('status' in input && input.status !== 'active') {
     return failure('invalid_input', '状态只能通过 pause / resume / complete 变更')
+  }
+  if ('domain' in input) {
+    return failure('invalid_input', 'domain 是归属身份，新建后不能改；要换一侧请新建目标')
   }
   if (input.status === 'active' && record.status !== 'active') {
     return failure('invalid_input', '恢复暂停的目标请用 resume')

@@ -67,9 +67,9 @@ $DSH_HOME/assistant/
 
 ## 开发者模式
 
-`$DSH_HOME/developer-mode.json` 关闭时，`scheduler.tick()` 对非 `reminder` 的到期记录直接跳过：
-不消费槽位、不写 `lastRun`、不标 `missed`。`reminder` 仍走原路径；打开开关后按现有
-missed-window 语义恢复。见 [`docs/companion-developer-mode.md`](../../docs/companion-developer-mode.md)。
+2026-12-17 起 `scheduler.tick()` 不再按开发者模式跳过非 `reminder` 的到期记录；
+`createAssistantScheduler()` 装配的 `canDispatch` 恒为 true。开关只保留项目指引闸门，
+见 [`docs/companion-developer-mode.md`](../../docs/companion-developer-mode.md)。
 
 ## 到期语义（E1 的关键取舍）
 

@@ -1,5 +1,5 @@
 /**
- * dsh-assistant 工作域（持久目标）：纯函数，零 I/O、零时钟副作用。
+ * dsh-assistant 目标域（工作 / 生活的持久目标）：纯函数，零 I/O、零时钟副作用。
  *
  * 这里管三件事：输入校验、`GoalRecord` 投影、Superagent 工单到「执行态」的映射。
  * 状态迁移与落盘在 `goals.js`，HTTP/工具在 `index.js` / `tool.js`——分开是为了让
@@ -21,6 +21,9 @@ export const GOAL_ID = /^goal_[A-Za-z0-9-]+$/
 
 /** 目标状态（契约 §5 冻结）。 */
 export const GOAL_STATUSES = ['active', 'paused', 'done', 'blocked']
+
+/** 目标域（2026-12-22 追加）：决定去工作页还是生活页；旧记录缺省按 work。 */
+export const GOAL_DOMAINS = ['work', 'life']
 
 /** 执行态（契约 §9 冻结）：Ticket / Assignment 的投影词表。 */
 export const EXECUTION_STATES = ['waiting', 'running', 'succeeded', 'failed_retryable', 'failed_terminal']
@@ -165,6 +168,7 @@ export function projectGoal(record) {
   return {
     id: record.id,
     version: record.version,
+    domain: GOAL_DOMAINS.includes(record.domain) ? record.domain : 'work',
     statement: record.statement,
     successCriteria: [...record.successCriteria],
     ...(record.dueAt === undefined ? {} : { dueAt: record.dueAt }),

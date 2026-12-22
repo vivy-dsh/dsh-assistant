@@ -35,7 +35,7 @@ import { registerAssistantWork } from './work/index.js'
 import { registerAssistantWhisper } from './whisper/index.js'
 // DV-LIFE-001 待办：总体待办库（工作/生活共用一份，domain 打标）。
 import { registerAssistantTodo } from './todo/index.js'
-// DV-LIFE-002 持久化：长期反复看的事（本阶段只存记录，唤醒器在阶段四接）。
+// DV-LIFE-002 持久化：长期反复看的事（记录 + routine 排期）。
 import { registerAssistantPersist } from './persist/index.js'
 
 /** Cordis 插件名。 */
@@ -302,7 +302,7 @@ export function apply(ctx) {
             // DV-LIFE-001：总体待办（工作 + 生活共用一份库）。服务没提供时按空数组，不伪造。
             const todoService = ctx.get?.('assistantTodo')
             const todos = todoService === undefined ? { ok: true, items: [] } : await todoService.list({})
-            // DV-LIFE-002：持久化（本阶段只读记录，唤醒器未接）。
+            // DV-LIFE-002：持久化（记录 + routine 排期）。
             const persistService = ctx.get?.('assistantPersist')
             const persists = persistService === undefined ? { ok: true, items: [] } : await persistService.list({})
             return send(res, 200, {

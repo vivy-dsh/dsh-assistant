@@ -2,8 +2,8 @@
  * `assistant_persist`：个人助手持久化的主会话工具。
  *
  * 只绑用户可见的 Superagent 主会话（复用 `work/tool.js` 的 `isMainAgent`）。
- * 本阶段只做记录：建 / 改 / 停 / 启 / 收 / 列。唤醒器在阶段四接上，所以这里
- * 不承诺「到点会跑」——`nextWakeAt` 只是它自己排的意向，页面会如实显示有没有排。
+ * 建 / 改 / 停 / 启 / 收 / 列都在这里。active 的持久化由 `armSchedule` 排 routine，
+ * 暂停 / 收起时停掉或撤掉底层安排；排不上会在页面上写 `scheduleError`。
  * @module dsh-assistant/persist/tool
  */
 
@@ -57,7 +57,7 @@ export function runPersistAction(persist, args = {}) {
 function persistTool(persist, registrations) {
   return {
     name: 'assistant_persist',
-    description: '个人助手的持久化（长期反复看的一件事：看什么、下次什么时候看由它自己排）。add 新建（goalId + title + instruction 必填）、update 改标题/指令/策略/节奏、pause 暂停、resume 恢复、close 收起、list 列出。本阶段只存记录，唤醒器未接：nextWakeAt 只是意向，页面会显示有没有排期，不要对主人承诺「到点会自己跑」。',
+    description: '个人助手的持久化（长期反复查看 / 检查的一件事，不是长期目标本身，也不是到点提醒）。add 新建（title + instruction 必填；work 域必须给 goalId，life 域可留空归「其他想法」）、update 改标题/指令/策略/节奏、pause 暂停、resume 恢复、close 收起、list 列出。active 的条目会按节奏排 routine 唤醒；排不上会在页面上显示原因。',
     parameters: {
       type: 'object',
       additionalProperties: false,

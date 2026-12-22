@@ -68,7 +68,7 @@ export function runTodoAction(todo, args = {}) {
 function todoTool(todo, registrations) {
   return {
     name: 'assistant_todo',
-    description: '个人助手的总体待办（工作与生活共用一份库，用 domain 打标）。add 新建（必须给 goalId 与 title）、update 改标题/备注/档位/优先级/到期/看板列、move 挪列 / 改状态 / 挪列内位置、complete 完成、dismiss 搁置（不做了）、remove 删除、list 查询。档位 lane：attention（要主人注意，会出现在日常「需要注意」）、approval（要主人批）、agent（agent 自己办，不进 Today）。完成与搁置都保留档案。',
+    description: '个人助手的总体待办（工作与生活共用一份库，用 domain 打标）。add 新建（title 必填；work 域必须给 goalId，life 域可留空归「其他想法」）、update 改标题/备注/档位/优先级/到期/看板列、move 挪列 / 改状态 / 挪列内位置、complete 完成、dismiss 搁置（不做了）、remove 删除、list 查询。档位 lane：attention（要主人注意，会出现在日常「需要注意」）、approval（要主人批）、agent（agent 自己办，不进 Today）。完成与搁置都保留档案。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -78,7 +78,7 @@ function todoTool(todo, registrations) {
         id: { type: 'string', maxLength: 64, description: '待办 ID（todo_…）；update / move / complete / dismiss / remove 必填。' },
         expectedVersion: { type: 'integer', minimum: 1, description: '乐观并发版本；对不上就返回版本冲突，不覆盖别人的改动。' },
         domain: { type: 'string', enum: TODO_DOMAINS, description: 'add：工作还是生活；默认 work。' },
-        goalId: { type: 'string', maxLength: 64, description: 'add：归属目标（goal_…）；生活侧零散条目用 goal_life_inbox。' },
+        goalId: { type: 'string', maxLength: 64, description: 'add：归属目标（goal_…）；life 域可留空，归入「其他想法」。' },
         title: { type: 'string', maxLength: 200, description: 'add 必填；update 可改。' },
         note: { type: 'string', maxLength: 1000, description: '备注。' },
         lane: { type: 'string', enum: TODO_LANES, description: 'add / update：谁要看；默认 attention。' },

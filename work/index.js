@@ -1,5 +1,5 @@
 /**
- * dsh-assistant 工作的装配：目标存储、`assistantWork` 服务、`/dsh-assistant/api/goals`
+ * dsh-assistant 目标（工作 / 生活）的装配：目标存储、`assistantWork` 服务、`/dsh-assistant/api/goals`
  * 路由与主会话工具 `assistant_goal`。
  *
  * 和调度门面（`scheduler/`）的分工：那一层管「什么时候发生」，这一层管「目标是什么、

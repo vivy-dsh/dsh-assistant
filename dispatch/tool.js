@@ -19,6 +19,15 @@ const output = {
 
 const text = value => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined)
 
+/** 工具层缺省时区：跟随宿主；拿不到就 UTC（调度器仍会自己做合法性校验）。 */
+function hostTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
+}
+
 /** 一条规则的 JSON Schema（与契约 §5 的 rule 同形）。 */
 const ruleSchema = {
   type: 'object',
@@ -44,7 +53,7 @@ export function buildAssistantTools(scheduler, sessionId) {
   return [
     {
       name: 'assistant_schedule',
-      description: '读取或更改个人助手的安排（提醒、周期例行、自主安排）。用户说要提醒、每天/每周做什么、几号再跟进时用这个，不要用 DSH 自己的 schedule。action=create 需要 title、instruction、rule，可选 kind（reminder 默认 / routine / autonomous）、timeZone、goalId、windows+durationMinutes（仅 autonomous，允许时段）。action=list 返回当前安排的权威状态；pause/resume/cancel 要带 id 与 expectedVersion。改期也是 create 带 id 与 expectedVersion——版本不对会被拒绝，旧唤醒不会生效。',
+      description: '读取或更改个人助手的安排（提醒、周期例行、自主安排）。用户说要提醒、每天/每周做什么、几号再跟进时用这个，不要用 DSH 自己的 schedule。action=create 需要 title、instruction、rule，可选 kind（reminder 默认 / routine / autonomous）、timeZone（缺省用宿主时区）、goalId、windows+durationMinutes（仅 autonomous，允许时段）。每天提醒长期想法时，用 kind=reminder，并把该想法的 goalId 填上：提醒会挂在目标下，生活页的想法详情会列出来，目标暂停/完成也会联动暂停/取消它。action=list 返回当前安排的权威状态；pause/resume/cancel 要带 id 与 expectedVersion。改期也是 create 带 id 与 expectedVersion——版本不对会被拒绝，旧唤醒不会生效。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -56,9 +65,9 @@ export function buildAssistantTools(scheduler, sessionId) {
           kind: { type: 'string', enum: ['reminder', 'routine', 'autonomous'] },
           title: { type: 'string', maxLength: 120 },
           instruction: { type: 'string', maxLength: 2000 },
-          timeZone: { type: 'string', description: 'IANA 时区名，默认跟随用户配置' },
+          timeZone: { type: 'string', description: 'IANA 时区名；create 不填则用宿主时区（如 Asia/Shanghai）' },
           rule: ruleSchema,
-          goalId: { type: 'string', maxLength: 200 },
+          goalId: { type: 'string', maxLength: 200, description: '关联目标 ID（goal_…）。给长期想法挂提醒时填上；目标暂停/完成会联动暂停/取消这些安排，生活页的想法详情会列出挂在该目标下的提醒。' },
           at: { type: 'string', description: 'resume 时重新给的一次性时刻' },
           windows: {
             type: 'array',
@@ -93,7 +102,7 @@ export function buildAssistantTools(scheduler, sessionId) {
             title: text(args?.title),
             instruction: text(args?.instruction),
             rule: args?.rule,
-            ...(text(args?.timeZone) === undefined ? {} : { timeZone: text(args.timeZone) }),
+            timeZone: text(args?.timeZone) ?? hostTimeZone(),
             ...(text(args?.goalId) === undefined ? {} : { goalId: text(args.goalId) }),
             ...(args?.windows === undefined ? {} : { windows: args.windows }),
             ...(args?.busy === undefined ? {} : { busy: args.busy }),

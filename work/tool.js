@@ -1,5 +1,5 @@
 /**
- * `assistant_goal`：个人助手工作（持久目标）的主会话工具。
+ * `assistant_goal`：个人助手持久目标（工作 / 生活）的主会话工具。
  *
  * 只绑定用户可见的 Superagent 主会话（`orchestrator-…`、无 `parentSession` /
  * `delegationDepth` / `origin:'subagent'`），工人子会话与普通 DSH 会话都拿不到；`agent/disposed`
@@ -8,12 +8,14 @@
  */
 
 import { failure } from '../scheduler/domain.js'
+import { GOAL_DOMAINS } from './domain.js'
 
 /** 工具动作（冻结在任务口径里；新增动作要先改契约）。 */
 export const GOAL_ACTIONS = ['create', 'update', 'pause', 'resume', 'advance', 'complete', 'list']
 
-/** upsert 能改的字段。 */
+/** upsert 能改的字段。domain 只在新建时开放（归属身份，更新不可改）。 */
 const UPSERT_FIELDS = ['statement', 'successCriteria', 'dueAt', 'allowedWindows', 'estimateMinutes', 'nextCheckAt']
+const CREATE_FIELDS = ['domain', ...UPSERT_FIELDS]
 
 /** 只挑出调用方真的给了的字段（`null` 保留，用来清空可选字段）。 */
 function pick(source, fields) {
@@ -55,7 +57,7 @@ export function runGoalAction(work, args = {}) {
   switch (action) {
     case 'create':
       if (id !== undefined) return failure('invalid_input', 'create 不接受 id；改已有目标用 update')
-      return work.upsert(pick(args, UPSERT_FIELDS))
+      return work.upsert(pick(args, CREATE_FIELDS))
     case 'update':
       return work.upsert({ ...base, ...pick(args, UPSERT_FIELDS) })
     case 'pause': return work.pause(base)
@@ -72,13 +74,14 @@ export function runGoalAction(work, args = {}) {
 function goalTool(work, registrations) {
   return {
     name: 'assistant_goal',
-    description: '个人助手的持久目标（工作）。create 新建、update 改原话/成功条件/截止/允许时段、advance 记录一次推进或执行、pause/resume、complete 完成、list 列出。目标跨会话与重启保留；成功条件未逐条显式满足前不得 complete。',
+    description: '个人助手的持久目标（工作与生活的长期想法共用这一套，用 domain 区分，默认 work）。create 新建（生活目标填 domain="life"，会出现在「日常 → 生活」的长期想法里）、update 改原话/成功条件/截止/允许时段、advance 记录一次推进或执行、pause/resume、complete 完成、list 列出。domain 只在 create 时定，之后不能改。到点提醒用 assistant_schedule（把本目标 id 填进 goalId），长期反复查看用 assistant_persist。目标跨会话与重启保留；成功条件未逐条显式满足前不得 complete。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       required: ['action'],
       properties: {
         action: { type: 'string', enum: GOAL_ACTIONS, description: '要做的动作。' },
+        domain: { type: 'string', enum: GOAL_DOMAINS, description: 'create：work 或 life；默认 work。生活目标进「日常 → 生活」的长期想法；新建后不能改。' },
         id: { type: 'string', maxLength: 64, description: '目标 ID（goal_…）；update / pause / resume / advance / complete 必填。' },
         expectedVersion: { type: 'integer', minimum: 1, description: '乐观并发版本；update 必填，其他动作可选。' },
         idempotencyKey: { type: 'string', maxLength: 200, description: '重放键：同键重试返回同一结果（advance / complete）。' },
