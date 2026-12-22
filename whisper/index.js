@@ -13,6 +13,7 @@ import { createStore, StoreError } from '../scheduler/store.js'
 import { failure } from '../scheduler/domain.js'
 import { mainSessionId } from '../dispatch/session.js'
 import { AssistantWhisper } from './whispers.js'
+import { internalAuthHeaders } from '../../_shared/internal-auth.mjs'
 
 /** 契约 §3 冻结的服务名。 */
 export const SERVICE = 'assistantWhisper'
@@ -171,7 +172,7 @@ export function registerAssistantWhisper(ctx, options) {
     const port = webPort()
     if (port === undefined) throw Object.assign(new Error('宿主 webServer 还没有端口，读不到决策'), { code: 'dependency_missing' })
     const response = await fetch(`http://127.0.0.1:${port}/orchestrator/api/decisions?limit=50`, {
-      headers: { 'x-orchestrator-request': '1' },
+      headers: { 'x-orchestrator-request': '1', ...internalAuthHeaders() },
     })
     if (!response.ok) {
       throw Object.assign(new Error(`GET /orchestrator/api/decisions → HTTP ${response.status}`), { code: 'dependency_missing' })
@@ -235,7 +236,7 @@ export function registerAssistantWhisper(ctx, options) {
       const port = webPort()
       if (port === undefined) throw Object.assign(new Error('宿主 webServer 还没有端口'), { code: 'evolution_unavailable' })
       // The only live evolution view is the read-only daydream page (gate verdicts, refinements, live skills).
-      const response = await fetch(`http://127.0.0.1:${port}/dsh-evolution/api/daydream`)
+      const response = await fetch(`http://127.0.0.1:${port}/dsh-evolution/api/daydream`, { headers: internalAuthHeaders() })
       if (!response.ok) throw Object.assign(new Error(`GET /dsh-evolution/api/daydream → HTTP ${response.status}`), { code: 'evolution_unavailable' })
       return response.json()
     },

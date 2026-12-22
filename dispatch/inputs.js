@@ -12,6 +12,8 @@
  * @module dsh-assistant/dispatch/inputs
  */
 
+import { internalAuthHeaders } from '../../_shared/internal-auth.mjs'
+
 /** 受信来源 ID（Superagent 既有来源，`trusted:true`）。 */
 export const LOCAL_SOURCE = 'local'
 
@@ -129,7 +131,7 @@ export function createInputsClient(options) {
       try {
         response = await doFetch(`${origin}${INPUTS_PATH}`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-orchestrator-request': '1', accept: 'application/json' },
+          headers: { 'content-type': 'application/json', 'x-orchestrator-request': '1', accept: 'application/json', ...internalAuthHeaders() },
           body: JSON.stringify(payload),
           signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined,
         })

@@ -18,6 +18,7 @@
 
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { internalAuthHeaders } from '../_shared/internal-auth.mjs'
 import { AssistantScheduler, DEFAULT_POLL_MS } from './scheduler/scheduler.js'
 import { createStore, StoreError } from './scheduler/store.js'
 import { createDshAdapter } from './scheduler/adapters/dsh.js'
@@ -199,7 +200,7 @@ export function apply(ctx) {
     if (typeof cachedSubjectId === 'string' && cachedSubjectId !== '') return cachedSubjectId
     const base = webBase()
     if (base === undefined) return undefined
-    const response = await fetch(`${base}/orchestrator/api/subject`, { headers: { 'x-orchestrator-request': '1' } })
+    const response = await fetch(`${base}/orchestrator/api/subject`, { headers: { 'x-orchestrator-request': '1', ...internalAuthHeaders() } })
     if (!response.ok) throw new Error(`GET /orchestrator/api/subject → HTTP ${response.status}`)
     const payload = await response.json()
     const id = payload?.subjectId ?? payload?.binding?.subjectId

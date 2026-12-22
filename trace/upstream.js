@@ -9,6 +9,8 @@
  * @module dsh-assistant/trace/upstream
  */
 
+import { internalAuthHeaders } from '../../_shared/internal-auth.mjs'
+
 /** 面板查询失败的原因码（喂给 `missing`）。 */
 export const PANEL_UNAVAILABLE = 'orchestrator:panel'
 
@@ -32,7 +34,7 @@ export function createUpstream(options) {
     try {
       const response = await fetchImpl(`${base}/orchestrator/api/${path}`, {
         method: 'GET',
-        headers: { 'x-orchestrator-request': '1', accept: 'application/json' },
+        headers: { 'x-orchestrator-request': '1', accept: 'application/json', ...internalAuthHeaders() },
         signal: controller.signal,
       })
       if (response.status === 404) return { ok: false, reason: 'not_found', message: 'Superagent 没有这条记录' }

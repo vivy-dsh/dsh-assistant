@@ -18,6 +18,7 @@ import { failure } from '../scheduler/domain.js'
 import { mainSessionId } from '../dispatch/session.js'
 import { AssistantWork } from './goals.js'
 import { bindAssistantGoalTool } from './tool.js'
+import { internalAuthHeaders } from '../../_shared/internal-auth.mjs'
 
 /** 本插件要提供的第二个服务名（契约 §3 冻结）。 */
 export const SERVICE = 'assistantWork'
@@ -206,7 +207,7 @@ export function registerAssistantWork(ctx, options) {
       throw Object.assign(new Error('宿主 webServer 还没有端口，读不到决策'), { code: 'dependency_missing' })
     }
     const response = await fetch(`http://127.0.0.1:${port}/orchestrator/api/decisions?limit=200`, {
-      headers: { 'x-orchestrator-request': '1' },
+      headers: { 'x-orchestrator-request': '1', ...internalAuthHeaders() },
     })
     if (!response.ok) {
       throw Object.assign(new Error(`GET /orchestrator/api/decisions → HTTP ${response.status}`), { code: 'dependency_missing' })
